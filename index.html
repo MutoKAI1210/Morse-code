@@ -12,6 +12,7 @@
     .note, .label { font-size: 12px; color: #555; }
     .note { margin-top: 8px; }
     .label { margin-bottom: 4px; }
+    .status { font-size: 12px; color: #1d4ed8; margin-top: 6px; }
     textarea { width: 100%; font-size: 16px; padding: 8px; box-sizing: border-box; font-family: monospace; }
     .ime-stage { min-height: 1.8em; font-size: 20px; letter-spacing: 0.04em; }
     .ime-text.converting { background: #dbeafe; border-bottom: 2px solid #2563eb; padding: 0 2px; border-radius: 2px; }
@@ -27,6 +28,7 @@
   <div class="controls">
     <div><strong>1. 白い紙に黒い点・線（複数行）の写真を選ぶ</strong></div>
     <input id="fileInput" type="file" accept="image/*" style="margin-top: 8px;" />
+    <div id="statusMsg" class="status">待機中（写真を選ぶか、下の欄に符号を入力してください）</div>
     <div class="note">※写真は端末内でのみ処理され、外部へ保存・送信されません。</div>
     <div class="slider-row">黒とみなす濃さ（影が多いときは左へ調整）: <span id="threshVal">140</span><input id="threshSlider" type="range" min="40" max="220" value="140" /></div>
     <div class="slider-row">文字の区切りとみなす空白の広さ: <span id="gapVal">2.2</span>倍<input id="gapSlider" type="range" min="1.2" max="4.5" step="0.1" value="2.2" /></div>
@@ -68,7 +70,12 @@
     ];
 
     function decodeWabun(input) {
-      const tokens = input.replace(/・/g, ".").replace(/[－ー—]/g, "-").trim().split(/\s+/).filter(Boolean);
+      const tokens = input
+        .replace(/・/g, ".")
+        .replace(/[－ー—]/g, "-")
+        .trim()
+        .split(/\s+/)
+        .filter(Boolean);
       let result = "";
       for (const code of tokens) {
         if (code === ".." && result.length > 0) {
@@ -110,6 +117,7 @@
     const morseInput = document.getElementById("morseInput");
     const kanaOut = document.getElementById("kanaOut");
     const kanjiOut = document.getElementById("kanjiOut");
+    const statusMsg = document.getElementById("statusMsg");
     const threshSlider = document.getElementById("threshSlider");
     const gapSlider = document.getElementById("gapSlider");
     const autoDeskew = document.getElementById("autoDeskew");
@@ -174,7 +182,10 @@
         mask[i] = isInk;
         if (writeBinary) {
           const v = isInk ? 20 : 250;
-          data[i * 4] = v; data[i * 4 + 1] = v; data[i * 4 + 2] = v; data[i * 4 + 3] = 255;
+          data[i * 4] = v;
+          data[i * 4 + 1] = v;
+          data[i * 4 + 2] = v;
+          data[i * 4 + 3] = 255;
         }
       }
       const visited = new Uint8Array(w * h), boxes = [], stack = [];
@@ -220,7 +231,3 @@
       const medH = median(boxes.map((b) => b.h)) || 10;
       const maxDist = medH * 10, angles = [];
       for (let i = 0; i < boxes.length; i++) {
-        for (let j = i + 1; j < boxes.length; j++) {
-          const dx = boxes[j].cx - boxes[i].cx, dy = boxes[j].cy - boxes[i].cy;
-          const dist = Math.hypot(dx, dy);
-          if (dist < medH * 1.2 || dist > maxDist) continue;
