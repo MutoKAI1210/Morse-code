@@ -1,227 +1,226 @@
 <!doctype html>
 <html lang="ja">
 <head>
-<meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>和文モールス解読アプリ</title>
-<style>
-  body { font-family: sans-serif; max-width: 720px; margin: 24px auto; padding: 0 16px; line-height: 1.6; color: #222; }
-  .controls, .box { background: #f5f5f5; padding: 12px 14px; border-radius: 6px; margin-top: 12px; }
-  .slider-row { margin-top: 8px; font-size: 14px; }
-  .slider-row input[type="range"] { width: 100%; }
-  .note, .label { font-size: 12px; color: #555; }
-  .note { margin-top: 8px; }
-  .label { margin-bottom: 4px; }
-  textarea { width: 100%; font-size: 16px; padding: 8px; box-sizing: border-box; font-family: monospace; }
-  .ime-stage { min-height: 1.8em; font-size: 20px; letter-spacing: 0.04em; }
-  .ime-text.converting { background: #dbeafe; border-bottom: 2px solid #2563eb; padding: 0 2px; border-radius: 2px; }
-  .ime-text.committed { animation: commitFlash 0.35s ease; }
-  .ime-caret { display: inline-block; width: 2px; height: 1.1em; background: #2563eb; vertical-align: -0.15em; margin-left: 2px; animation: blink 0.7s steps(1) infinite; }
-  @keyframes blink { 50% { opacity: 0; } }
-  @keyframes commitFlash { 0% { background: #bfdbfe; } 100% { background: transparent; } }
-  canvas { max-width: 100%; border: 1px solid #ccc; margin-top: 12px; display: none; }
-</style>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>和文モールス解読アプリ</title>
+  <style>
+    body { font-family: sans-serif; max-width: 720px; margin: 24px auto; padding: 0 16px; line-height: 1.6; color: #222; }
+    .controls, .box { background: #f5f5f5; padding: 12px 14px; border-radius: 6px; margin-top: 12px; }
+    .slider-row { margin-top: 8px; font-size: 14px; }
+    .slider-row input[type="range"] { width: 100%; }
+    .note, .label { font-size: 12px; color: #555; }
+    .note { margin-top: 8px; }
+    .label { margin-bottom: 4px; }
+    textarea { width: 100%; font-size: 16px; padding: 8px; box-sizing: border-box; font-family: monospace; }
+    .ime-stage { min-height: 1.8em; font-size: 20px; letter-spacing: 0.04em; }
+    .ime-text.converting { background: #dbeafe; border-bottom: 2px solid #2563eb; padding: 0 2px; border-radius: 2px; }
+    .ime-text.committed { animation: commitFlash 0.35s ease; }
+    .ime-caret { display: inline-block; width: 2px; height: 1.1em; background: #2563eb; vertical-align: -0.15em; margin-left: 2px; animation: blink 0.7s steps(1) infinite; }
+    @keyframes blink { 50% { opacity: 0; } }
+    @keyframes commitFlash { 0% { background: #bfdbfe; } 100% { background: transparent; } }
+    canvas { max-width: 100%; border: 1px solid #ccc; margin-top: 12px; display: none; }
+  </style>
 </head>
 <body>
-<h1>和文モールス解読アプリ</h1>
-<div class="controls">
-  <div><strong>1. 白い紙に黒い点・線（複数行）の写真を選ぶ</strong></div>
-  <input id="fileInput" type="file" accept="image/*" style="margin-top: 8px;" />
-  <div class="note">※写真は端末内でのみ処理され、外部へ保存・送信されません。</div>
-  <div class="slider-row">黒とみなす濃さ（影が多いときは左へ調整）: <span id="threshVal">140</span><input id="threshSlider" type="range" min="40" max="220" value="140" /></div>
-  <div class="slider-row">文字の区切りとみなす空白の広さ: <span id="gapVal">2.2</span>倍<input id="gapSlider" type="range" min="1.2" max="4.5" step="0.1" value="2.2" /></div>
-  <div class="slider-row"><label><input id="autoDeskew" type="checkbox" checked /> 傾きを自動補正する（推定角度: <span id="detectedAngle">0.0</span>°）</label></div>
-  <div class="slider-row">傾きの手動微調整: <span id="angleVal">0.0</span>°<input id="angleSlider" type="range" min="-15" max="15" step="0.5" value="0" /></div>
-</div>
-<div class="box">
-  <div class="label">2. 読み取った符号（手動で直すこともできます）</div>
-  <textarea id="morseInput" rows="4" placeholder="写真を選ぶとここに . と - が入ります"></textarea>
-</div>
-<div class="box">
-  <div class="label">和文モールスとしての生解読（カタカナ）</div>
-  <div id="kanaOut"></div>
-</div>
-<div class="box">
-  <div class="label">漢字・ひらがなまじりの訳文（変換モーション付き）</div>
-  <div id="kanjiOut" class="ime-stage"></div>
-</div>
-<canvas id="preview"></canvas>
-<script>
-const WABUN = {
-  "--.--":"ア",".-":"イ","..-":"ウ","-.---":"エ",".-...":"オ",
-  ".-..":"カ","-.-..":"キ","...-":"ク","-.--":"ケ","----":"コ",
-  "-.-.-":"サ","--.-.":"シ","---.-":"ス",".---.":"セ","---":"ソ",
-  "-.":"タ","..-.":"チ",".--.":"ツ",".-.--":"テ","..-..":"ト",
-  ".-.":"ナ","-.-.":"ニ","....":"ヌ","--.-":"ネ","..--":"ノ",
-  "-...":"ハ","--..-":"ヒ","--..":"フ",".":"ヘ","-..":"ホ",
-  "-..-":"マ","..-.-":"ミ","-":"ム","-...-":"メ","-..-.":"モ",
-  ".--":"ヤ","-..--":"ユ","--":"ヨ","...":"ラ","--.":"リ",
-  "-.--.":"ル","---.":"レ",".-.-":"ロ","-.-":"ワ",".-..-":"ヰ",
-  ".---":"ヲ",".-.-.":"ン",".--.-":"ー",".-.-..":"、",".-.-.-":"。"
-};
-const DAKUTEN = {"カ":"ガ","キ":"ギ","ク":"グ","ケ":"ゲ","コ":"ゴ","サ":"ザ","シ":"ジ","ス":"ズ","セ":"ゼ","ソ":"ゾ","タ":"ダ","チ":"ヂ","ツ":"ヅ","テ":"デ","ト":"ド","ハ":"バ","ヒ":"ビ","フ":"ブ","ヘ":"ベ","ホ":"ボ","ウ":"ヴ"};
-const HANDAKUTEN = {"ハ":"パ","ヒ":"ピ","フ":"プ","ヘ":"ペ","ホ":"ポ"};
-const WORKS = [
-  { kana: "ヨルノウミ", text: "夜の海" },
-  { kana: "シズカナアオ", text: "静かな青" }
-];
-function decodeWabun(input) {
-  const tokens = input.replace(/・/g, ".").replace(/[－ー—]/g, "-").trim().split(/\s+/).filter(Boolean);
-  let result = "";
-  for (const code of tokens) {
-    if (code === ".." && result.length > 0) {
-      const last = result.slice(-1);
-      result = result.slice(0, -1) + (DAKUTEN[last] || last + "゛");
-    } else if (code === "..--." && result.length > 0) {
-      const last = result.slice(-1);
-      result = result.slice(0, -1) + (HANDAKUTEN[last] || last + "゜");
-    } else {
-      result += WABUN[code] || "？";
-    }
-  }
-  return result;
-}
-function distance(a, b) {
-  const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
-  for (let j = 1; j <= b.length; j++) dp[0][j] = j;
-  for (let i = 1; i <= a.length; i++) {
-    for (let j = 1; j <= b.length; j++) {
-      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
-      dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
-    }
-  }
-  return dp[a.length][b.length];
-}
-function toKanji(kana) {
-  if (!kana || WORKS.length === 0) return kana;
-  let best = null, bestDist = Infinity;
-  for (const work of WORKS) {
-    const d = distance(kana, work.kana);
-    if (d < bestDist) { bestDist = d; best = work; }
-  }
-  const allowDiff = Math.max(1, Math.floor(best.kana.length * 0.3));
-  return best && bestDist <= allowDiff ? best.text : kana;
-}
-const morseInput = document.getElementById("morseInput");
-const kanaOut = document.getElementById("kanaOut");
-const kanjiOut = document.getElementById("kanjiOut");
-const threshSlider = document.getElementById("threshSlider");
-const gapSlider = document.getElementById("gapSlider");
-const autoDeskew = document.getElementById("autoDeskew");
-const angleSlider = document.getElementById("angleSlider");
-const threshVal = document.getElementById("threshVal");
-const gapVal = document.getElementById("gapVal");
-const detectedAngleEl = document.getElementById("detectedAngle");
-const angleVal = document.getElementById("angleVal");
-const fileInput = document.getElementById("fileInput");
-const canvas = document.getElementById("preview");
-const ctx = canvas.getContext("2d");
-const workCanvas = document.createElement("canvas");
-const workCtx = workCanvas.getContext("2d");
-let sourceBitmap = null, motionRunId = 0;
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function playConversionMotion(kana, converted) {
-  const runId = ++motionRunId;
-  kanjiOut.textContent = "";
-  if (!kana) return;
-  const textSpan = document.createElement("span");
-  textSpan.className = "ime-text";
-  const caret = document.createElement("span");
-  caret.className = "ime-caret";
-  kanjiOut.append(textSpan, caret);
-  const chars = Array.from(kana);
-  for (let i = 1; i <= chars.length; i++) {
-    if (runId !== motionRunId) return;
-    textSpan.textContent = chars.slice(0, i).join("");
-    await sleep(85);
-  }
-  if (runId !== motionRunId) return;
-  textSpan.classList.add("converting");
-  await sleep(420);
-  if (runId !== motionRunId) return;
-  textSpan.textContent = converted;
-  textSpan.classList.remove("converting");
-  textSpan.classList.add("committed");
-  caret.remove();
-}
-function updateText() {
-  const kana = decodeWabun(morseInput.value);
-  kanaOut.textContent = kana;
-  playConversionMotion(kana, toKanji(kana));
-}
-function median(arr) {
-  if (arr.length === 0) return 0;
-  const s = arr.slice().sort((a, b) => a - b);
-  const mid = Math.floor(s.length / 2);
-  return s.length % 2 === 0 ? (s[mid - 1] + s[mid]) / 2 : s[mid];
-}
-function extractBlobs(imageData, w, h, thresh, writeBinary) {
-  const data = imageData.data;
-  const mask = new Uint8Array(w * h);
-  for (let i = 0; i < w * h; i++) {
-    const gray = data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114;
-    const isInk = gray < thresh ? 1 : 0;
-    mask[i] = isInk;
-    if (writeBinary) {
-      const v = isInk ? 20 : 250;
-      data[i * 4] = v; data[i * 4 + 1] = v; data[i * 4 + 2] = v; data[i * 4 + 3] = 255;
-    }
-  }
-  const visited = new Uint8Array(w * h), boxes = [], stack = [];
-  for (let y = 0; y < h; y++) {
-    for (let x = 0; x < w; x++) {
-      const idx = y * w + x;
-      if (!mask[idx] || visited[idx]) continue;
-      visited[idx] = 1; stack.push(idx);
-      let minX = x, maxX = x, minY = y, maxY = y, area = 0;
-      while (stack.length > 0) {
-        const cur = stack.pop();
-        const cx = cur % w, cy = (cur - cx) / w;
-        area++;
-        if (cx < minX) minX = cx; if (cx > maxX) maxX = cx;
-        if (cy < minY) minY = cy; if (cy > maxY) maxY = cy;
-        const neighbors = [cx > 0 ? cur - 1 : -1, cx < w - 1 ? cur + 1 : -1, cy > 0 ? cur - w : -1, cy < h - 1 ? cur + w : -1];
-        for (const n of neighbors) {
-          if (n >= 0 && mask[n] && !visited[n]) { visited[n] = 1; stack.push(n); }
+  <h1>和文モールス解読アプリ</h1>
+  <div class="controls">
+    <div><strong>1. 白い紙に黒い点・線（複数行）の写真を選ぶ</strong></div>
+    <input id="fileInput" type="file" accept="image/*" style="margin-top: 8px;" />
+    <div class="note">※写真は端末内でのみ処理され、外部へ保存・送信されません。</div>
+    <div class="slider-row">黒とみなす濃さ（影が多いときは左へ調整）: <span id="threshVal">140</span><input id="threshSlider" type="range" min="40" max="220" value="140" /></div>
+    <div class="slider-row">文字の区切りとみなす空白の広さ: <span id="gapVal">2.2</span>倍<input id="gapSlider" type="range" min="1.2" max="4.5" step="0.1" value="2.2" /></div>
+    <div class="slider-row"><label><input id="autoDeskew" type="checkbox" checked /> 傾きを自動補正する（推定角度: <span id="detectedAngle">0.0</span>°）</label></div>
+    <div class="slider-row">傾きの手動微調整: <span id="angleVal">0.0</span>°<input id="angleSlider" type="range" min="-15" max="15" step="0.5" value="0" /></div>
+  </div>
+  <div class="box">
+    <div class="label">2. 読み取った符号（手動で直すこともできます）</div>
+    <textarea id="morseInput" rows="4" placeholder="写真を選ぶとここに . と - が入ります"></textarea>
+  </div>
+  <div class="box">
+    <div class="label">和文モールスとしての生解読（カタカナ）</div>
+    <div id="kanaOut"></div>
+  </div>
+  <div class="box">
+    <div class="label">漢字・ひらがなまじりの訳文（変換モーション付き）</div>
+    <div id="kanjiOut" class="ime-stage"></div>
+  </div>
+  <canvas id="preview"></canvas>
+
+  <script>
+    const WABUN = {
+      "--.--":"ア",".-":"イ","..-":"ウ","-.---":"エ",".-...":"オ",
+      ".-..":"カ","-.-..":"キ","...-":"ク","-.--":"ケ","----":"コ",
+      "-.-.-":"サ","--.-.":"シ","---.-":"ス",".---.":"セ","---":"ソ",
+      "-.":"タ","..-.":"チ",".--.":"ツ",".-.--":"テ","..-..":"ト",
+      ".-.":"ナ","-.-.":"ニ","....":"ヌ","--.-":"ネ","..--":"ノ",
+      "-...":"ハ","--..-":"ヒ","--..":"フ",".":"ヘ","-..":"ホ",
+      "-..-":"マ","..-.-":"ミ","-":"ム","-...-":"メ","-..-.":"モ",
+      ".--":"ヤ","-..--":"ユ","--":"ヨ","...":"ラ","--.":"リ",
+      "-.--.":"ル","---.":"レ",".-.-":"ロ","-.-":"ワ",".-..-":"ヰ",
+      ".---":"ヲ",".-.-.":"ン",".--.-":"ー",".-.-..":"、",".-.-.-":"。"
+    };
+    const DAKUTEN = {"カ":"ガ","キ":"ギ","ク":"グ","ケ":"ゲ","コ":"ゴ","サ":"ザ","シ":"ジ","ス":"ズ","セ":"ゼ","ソ":"ゾ","タ":"ダ","チ":"ヂ","ツ":"ヅ","テ":"デ","ト":"ド","ハ":"バ","ヒ":"ビ","フ":"ブ","ヘ":"ベ","ホ":"ボ","ウ":"ヴ"};
+    const HANDAKUTEN = {"ハ":"パ","ヒ":"ピ","フ":"プ","ヘ":"ペ","ホ":"ポ"};
+    const WORKS = [
+      { kana: "ヨルノウミ", text: "夜の海" },
+      { kana: "シズカナアオ", text: "静かな青" }
+    ];
+
+    function decodeWabun(input) {
+      const tokens = input.replace(/・/g, ".").replace(/[－ー—]/g, "-").trim().split(/\s+/).filter(Boolean);
+      let result = "";
+      for (const code of tokens) {
+        if (code === ".." && result.length > 0) {
+          const last = result.slice(-1);
+          result = result.slice(0, -1) + (DAKUTEN[last] || last + "゛");
+        } else if (code === "..--." && result.length > 0) {
+          const last = result.slice(-1);
+          result = result.slice(0, -1) + (HANDAKUTEN[last] || last + "゜");
+        } else {
+          result += WABUN[code] || "？";
         }
       }
-      const bw = maxX - minX + 1, bh = maxY - minY + 1;
-      if (area >= 6 && bw < w * 0.8 && bh < h * 0.5) {
-        boxes.push({ minX, maxX, minY, maxY, w: bw, h: bh, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 });
+      return result;
+    }
+
+    function distance(a, b) {
+      const dp = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+      for (let j = 1; j <= b.length; j++) dp[0][j] = j;
+      for (let i = 1; i <= a.length; i++) {
+        for (let j = 1; j <= b.length; j++) {
+          const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+          dp[i][j] = Math.min(dp[i - 1][j] + 1, dp[i][j - 1] + 1, dp[i - 1][j - 1] + cost);
+        }
       }
+      return dp[a.length][b.length];
     }
-  }
-  return boxes;
-}
-function estimateSkewDeg(boxes) {
-  if (boxes.length < 2) return 0;
-  const medH = median(boxes.map((b) => b.h)) || 10;
-  const maxDist = medH * 10, angles = [];
-  for (let i = 0; i < boxes.length; i++) {
-    for (let j = i + 1; j < boxes.length; j++) {
-      const dx = boxes[j].cx - boxes[i].cx, dy = boxes[j].cy - boxes[i].cy;
-      const dist = Math.hypot(dx, dy);
-      if (dist < medH * 1.2 || dist > maxDist) continue;
-      const deg = (Math.atan2(dy, dx) * 180) / Math.PI;
-      const norm = deg > 90 ? deg - 180 : deg < -90 ? deg + 180 : deg;
-      if (Math.abs(norm) <= 18) angles.push(norm);
+
+    function toKanji(kana) {
+      if (!kana || WORKS.length === 0) return kana;
+      let best = null, bestDist = Infinity;
+      for (const work of WORKS) {
+        const d = distance(kana, work.kana);
+        if (d < bestDist) { bestDist = d; best = work; }
+      }
+      const allowDiff = Math.max(1, Math.floor(best.kana.length * 0.3));
+      return best && bestDist <= allowDiff ? best.text : kana;
     }
-  }
-  return angles.length === 0 ? 0 : Math.max(-15, Math.min(15, median(angles)));
-}
-function drawRotated(targetCtx, src, w, h, deg) {
-  targetCtx.fillStyle = "#ffffff";
-  targetCtx.fillRect(0, 0, w, h);
-  targetCtx.save();
-  targetCtx.translate(w / 2, h / 2);
-  targetCtx.rotate((deg * Math.PI) / 180);
-  targetCtx.drawImage(src, -w / 2, -h / 2, w, h);
-  targetCtx.restore();
-}
-function analyzeImage() {
-  if (!sourceBitmap) return;
-  canvas.style.display = "block";
-  const maxW = 1000;
-  const scale = sourceBitmap.width > maxW ? maxW / sourceBitmap.width : 1;
-  const w = Math.max(1, Math.round(sourceBitmap.width * scale));
-  const h = Math.max(1, Math.round(sourceBitmap.height * scale));
+
+    const morseInput = document.getElementById("morseInput");
+    const kanaOut = document.getElementById("kanaOut");
+    const kanjiOut = document.getElementById("kanjiOut");
+    const threshSlider = document.getElementById("threshSlider");
+    const gapSlider = document.getElementById("gapSlider");
+    const autoDeskew = document.getElementById("autoDeskew");
+    const angleSlider = document.getElementById("angleSlider");
+    const threshVal = document.getElementById("threshVal");
+    const gapVal = document.getElementById("gapVal");
+    const detectedAngleEl = document.getElementById("detectedAngle");
+    const angleVal = document.getElementById("angleVal");
+    const fileInput = document.getElementById("fileInput");
+    const canvas = document.getElementById("preview");
+    const ctx = canvas.getContext("2d");
+    const workCanvas = document.createElement("canvas");
+    const workCtx = workCanvas.getContext("2d");
+    let sourceBitmap = null, motionRunId = 0;
+
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+    async function playConversionMotion(kana, converted) {
+      const runId = ++motionRunId;
+      kanjiOut.textContent = "";
+      if (!kana) return;
+      const textSpan = document.createElement("span");
+      textSpan.className = "ime-text";
+      const caret = document.createElement("span");
+      caret.className = "ime-caret";
+      kanjiOut.append(textSpan, caret);
+      const chars = Array.from(kana);
+      for (let i = 1; i <= chars.length; i++) {
+        if (runId !== motionRunId) return;
+        textSpan.textContent = chars.slice(0, i).join("");
+        await sleep(85);
+      }
+      if (runId !== motionRunId) return;
+      textSpan.classList.add("converting");
+      await sleep(420);
+      if (runId !== motionRunId) return;
+      textSpan.textContent = converted;
+      textSpan.classList.remove("converting");
+      textSpan.classList.add("committed");
+      caret.remove();
+    }
+
+    function updateText() {
+      const kana = decodeWabun(morseInput.value);
+      kanaOut.textContent = kana;
+      playConversionMotion(kana, toKanji(kana));
+    }
+
+    function median(arr) {
+      if (arr.length === 0) return 0;
+      const s = arr.slice().sort((a, b) => a - b);
+      const mid = Math.floor(s.length / 2);
+      return s.length % 2 === 0 ? (s[mid - 1] + s[mid]) / 2 : s[mid];
+    }
+
+    function extractBlobs(imageData, w, h, thresh, writeBinary) {
+      const data = imageData.data;
+      const mask = new Uint8Array(w * h);
+      for (let i = 0; i < w * h; i++) {
+        const gray = data[i * 4] * 0.299 + data[i * 4 + 1] * 0.587 + data[i * 4 + 2] * 0.114;
+        const isInk = gray < thresh ? 1 : 0;
+        mask[i] = isInk;
+        if (writeBinary) {
+          const v = isInk ? 20 : 250;
+          data[i * 4] = v; data[i * 4 + 1] = v; data[i * 4 + 2] = v; data[i * 4 + 3] = 255;
+        }
+      }
+      const visited = new Uint8Array(w * h), boxes = [], stack = [];
+      for (let y = 0; y < h; y++) {
+        for (let x = 0; x < w; x++) {
+          const idx = y * w + x;
+          if (!mask[idx] || visited[idx]) continue;
+          visited[idx] = 1;
+          stack.push(idx);
+          let minX = x, maxX = x, minY = y, maxY = y, area = 0;
+          while (stack.length > 0) {
+            const cur = stack.pop();
+            const cx = cur % w, cy = (cur - cx) / w;
+            area++;
+            if (cx < minX) minX = cx;
+            if (cx > maxX) maxX = cx;
+            if (cy < minY) minY = cy;
+            if (cy > maxY) maxY = cy;
+            const neighbors = [
+              cx > 0 ? cur - 1 : -1,
+              cx < w - 1 ? cur + 1 : -1,
+              cy > 0 ? cur - w : -1,
+              cy < h - 1 ? cur + w : -1
+            ];
+            for (const n of neighbors) {
+              if (n >= 0 && mask[n] && !visited[n]) {
+                visited[n] = 1;
+                stack.push(n);
+              }
+            }
+          }
+          const bw = maxX - minX + 1, bh = maxY - minY + 1;
+          if (area >= 6 && bw < w * 0.8 && bh < h * 0.5) {
+            boxes.push({ minX, maxX, minY, maxY, w: bw, h: bh, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 });
+          }
+        }
+      }
+      return boxes;
+    }
+
+    function estimateSkewDeg(boxes) {
+      if (boxes.length < 2) return 0;
+      const medH = median(boxes.map((b) => b.h)) || 10;
+      const maxDist = medH * 10, angles = [];
+      for (let i = 0; i < boxes.length; i++) {
+        for (let j = i + 1; j < boxes.length; j++) {
+          const dx = boxes[j].cx - boxes[i].cx, dy = boxes[j].cy - boxes[i].cy;
+          const dist = Math.hypot(dx, dy);
+          if (dist < medH * 1.2 || dist > maxDist) continue;
